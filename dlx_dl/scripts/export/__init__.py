@@ -457,57 +457,24 @@ def _856(bib):
     return bib
 
 def get_records_by_date(cls, date_from, date_to=None, delete_only=False):
-    fft_symbols = _new_file_symbols(date_from, date_to)
+    """
+    Retrieve records modified within a given date range.
     
-    if len(fft_symbols) > 10000:
-        raise Exception('that\'s too many file symbols to look up, sorry :(')
-    
-    criteria = SON({'$gte': date_from})
+    :param cls: The record set class (BibSet or AuthSet)
+    :param date_from: The start date for retrieving modified records
+    :param date_to: Optional end date for retrieving modified records
+    :param delete_only: Flag to retrieve only deleted records
+    :return: A record set of modified records
+    """
+    query = {'updated': {'$gte': date_from}}
     
     if date_to:
-        criteria['$lte'] = date_to
-        
-    rset = cls.from_query(
-        {
-            '$or': [
-                {'updated': criteria},
-                {'191.subfields.value': {'$in': fft_symbols}}
-            ]
-        }
-    )
+        query['updated']['$lte'] = date_to
     
-    rcls = Bib if cls == BibSet else Auth
-    hist = DB.handle['bib_history'] if cls == BibSet else DB.handle['auth_history']
-    deleted = list(hist.find({'deleted.time': {'$gte': date_from}}, {'_id': 1, 'deleted.time': 1}))
-    restored = []
+    if delete_only:
+        query['980.a'] = 'DELETED'
     
-    for i in range(0, len(deleted), 10000):
-        restored += cls.from_query({'_id': {'$in': [x['_id'] for x in deleted[i:i+10000]]}}, {'_id': 1}).records
-        
-    filtered_ids = list(set([x['_id'] for x in deleted]) - set([x.id for x in restored]))
-    deleted = list(filter(lambda x: x['_id'] in filtered_ids, deleted))
-    
-    print(f'found: {len(deleted)}')
-
-    if deleted:
-        if delete_only:
-            rset.records = []
-            
-        records = list(rset.records)
-        to_delete = []
-        
-        for d in deleted:
-            r = rcls({'_id': d['_id']})
-            r.set('980', 'a', 'DELETED')
-            r.updated = d['deleted']['time']
-            to_delete.append(r)
-
-        rset.records = (r for r in records + to_delete) # program is expecting an iterable
-    else:
-        if delete_only:
-            rset.records = []
-
-    return rset
+    return cls.from_query(query)
     
 def _new_file_symbols(date_from, date_to=None):
     fft_symbols = []
