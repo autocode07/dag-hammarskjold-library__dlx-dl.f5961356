@@ -313,16 +313,11 @@ def output_handle(args):
     return out
 
 def process_bib(bib, *, blacklisted, files_only):
-    if bib.get_value('245', 'a')[0:16].lower() == 'work in progress':
-        return bib
     
     flags = list(filter(lambda x: x in blacklisted, bib.get_values('191', 'a')))
     
     if not flags and 'RES' not in bib.get_values('091', 'a'):   
         _fft_from_files(bib)
-    
-    if files_only and not bib.get_fields('FFT'):
-        return bib
     
     while bib.get_value('001'):
         bib.delete_field('001')
