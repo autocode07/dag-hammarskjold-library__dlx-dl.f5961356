@@ -355,11 +355,6 @@ def process_auth(auth):
     if atag in AUTH_TYPE.keys():
         atype = AUTH_TYPE[atag]
         auth.set('980', 'a', atype, address=['+'])
-            
-        if atag == '110':
-            if auth.heading_field.get_value('9') == 'ms':
-                auth.set('980', 'a', 'MEMBER', address=['+'])
-                
     return auth
     
 def _035(record):
