@@ -283,17 +283,7 @@ def get_records(args, log, queue):
     return to_process
 
 def preview(records, since=None, to=None):
-    for record in records:
-        denote = ''
-        
-        if to and record.updated > to:
-            # the record has been updated since the file
-            denote = '*'
-        elif since and record.updated < since:
-            # the file has been updated since the record
-            denote = '**'
-            
-        print('\t'.join([str(record.id), str(record.updated), denote]))
+    pass
 
 def output_handle(args):
     if args.xml:
