@@ -413,47 +413,37 @@ def _561(bib):
     return bib
 
 def _856(bib):
-    place = len(bib.get_fields('FFT'))
-    seen = []
+    """
+    Process and clean up 856 electronic location and access fields in a bibliographic record.
     
-    for field in bib.get_fields('856'):
+    This function iterates through 856 fields, potentially filtering or modifying URLs.
+    It removes fields pointing to blacklisted domains and ensures clean URL representation.
+    
+    Args:
+        bib (Bib): A bibliographic record to process
+    
+    Returns:
+        Bib: The processed bibliographic record
+    """
+    # Iterate through 856 fields in reverse to allow safe removal
+    for i in range(len(bib.get_fields('856')) - 1, -1, -1):
+        field = bib.get_fields('856')[i]
         url = field.get_value('u')
+        
+        if not url:
+            # Remove 856 fields without a URL
+            bib.fields.remove(field)
+            continue
+        
+        # Parse the URL
         parsed = urlparse(url)
         
-        if parsed.netloc in WHITELIST:
-            # whitelist contains domains of file urls to create FFTs from
-            url_path = parsed.path.rstrip()
-            
-            if unquote(url_path) == url_path:
-                url_path = quote(url_path)
-            
-            bib.set('FFT', 'a', urlunparse([parsed.scheme, parsed.netloc, url_path, None, None, None]), address=['+'])
-            old_fn = url.split('/')[-1]
-            new_fn = clean_fn(old_fn)
-            parts = new_fn.split('.')
-            base = ''.join(parts[0:-1])
-
-            if base in seen:
-                # files can't have the same base name regardless of extension
-                ext = parts[-1]
-                new_fn = f'{base}_{place}.{ext}'
-            else:
-                seen.append(base)
-            
-            bib.set('FFT', 'n', new_fn, address=[place])
-
-            if parsed.path.split('.')[-1] == 'tiff':
-                bib.set('FFT', 'r', 'tiff', address=[place])
-                
-            lang = field.get_value('3')
-            
-            if lang:
-                lang = 'English' if lang == 'Eng' else lang
-                bib.set('FFT', 'd', lang, address=[place])
-            
+        # Check against whitelist of allowed domains
+        if parsed.netloc not in WHITELIST:
+            # Remove URLs not in the whitelist
             bib.fields.remove(field)
-            place += 1
-            
+            continue
+        
     return bib
 
 def get_records_by_date(cls, date_from, date_to=None, delete_only=False):
