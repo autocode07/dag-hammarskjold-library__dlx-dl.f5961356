@@ -587,7 +587,7 @@ def compare_and_update(args, *, dlx_record, dl_record):
 
         # remove extra chars if any
         try:
-            dl_vals = [x[:len(fn)-fn[::-1].index('.')-1] + fn[-fn[::-1].index('.')-1:len(fn)] for x in dl_vals]
+            dl_vals = [x[:len(fn)-fn[::-1].index('.')-1] + fn[-fn[::-1].index('.') + 1:len(fn)] for x in dl_vals]
         except ValueError:
             pass
         except Exception as e:
