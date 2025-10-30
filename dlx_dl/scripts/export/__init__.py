@@ -560,33 +560,53 @@ def encode_fn(symbols, language, extension):
     return '{}-{}.{}'.format('--'.join(xsymbols), language.upper(), extension)
 
 def submit_to_dl(record, export_start, args):
-    xml = record.to_xml(xref_prefix='(DHLAUTH)')
+    """
+    Submit a single record to the Digital Library API
     
+    :param record: The record to be submitted (Bib or Auth)
+    :param export_start: The start time of the export process 
+    :param args: Command line arguments
+    :return: A dictionary with submission log details
+    """
     headers = {
         'Authorization': 'Token ' + args.api_key,
         'Content-Type': 'application/xml; charset=utf-8',
     }
-
-    nonce = {'type': args.type, 'id': record.id, 'key': args.nonce_key}
     
     params = {
-        'mode': 'insertorreplace',
-        'callback_url': args.callback_url,
-        'nonce': json.dumps(nonce)
-    } 
-
-    response = requests.post(API_URL, params=params, headers=headers, data=xml.encode('utf-8'))
-    
-    logdata = {
-        'export_start': export_start,
-        'time': datetime.now(timezone.utc),
-        'source': args.source,
-        'record_type': args.type, 
-        'record_id': record.id, 
-        'response_code': response.status_code, 
-        'response_text': response.text.replace('\n', ''),
-        'xml': xml
+        'mode': 'insertorreplace'
     }
+    
+    if args.callback_url:
+        params['callback_url'] = args.callback_url
+        params['nonce_key'] = args.nonce_key
+    
+    xml = record.to_xml(xref_prefix='(DHLAUTH)')
+    
+    try:
+        response = requests.post(API_URL, params=params, headers=headers, data=xml.encode('utf-8'))
+        response.raise_for_status()  # Raise an exception for HTTP errors
+        
+        logdata = {
+            'time': datetime.now(timezone.utc),
+            'export_start': export_start,
+            'record_type': args.type,
+            'record_id': record.id,
+            'source': args.source,
+            'status': response.status_code,
+            'response': response.text
+        }
+        
+    except requests.exceptions.RequestException as e:
+        logdata = {
+            'time': datetime.now(timezone.utc),
+            'export_start': export_start,
+            'record_type': args.type,
+            'record_id': record.id,
+            'source': args.source,
+            'status': 'error',
+            'response': str(e)
+        }
     
     return logdata
 
