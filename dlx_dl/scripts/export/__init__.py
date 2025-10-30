@@ -45,62 +45,54 @@ ISO_STR = {
 ###
 
 def get_args(**kwargs):
-    parser = ArgumentParser(prog='dlx-dl')
+    """
+    Parse command line arguments for record export and processing.
+    Allows overriding of arguments via kwargs for testing purposes.
+    """
+    parser = ArgumentParser(description='Export and process library records')
     
-    parser.add_argument('--files_only', action='store_true', help='only export records with new files')
-    parser.add_argument('--delete_only', action='store_true', help='only export records to delete')
-    parser.add_argument('--queue', help='number of records at which to limit export and place in queue')
-    parser.add_argument('--batch', action='store_true', help='write records to API as batch')
-    parser.add_argument('--email', help='receive batch results by email instead of callback')
+    # Source and type
+    parser.add_argument('--source', required=True, help='Source of the records')
+    parser.add_argument('--type', choices=['bib', 'auth'], required=True, help='Type of records to export')
     
-    r = parser.add_argument_group('required')
-    r.add_argument('--source', required=True, help='an identity to use in the log')
-    r.add_argument('--type', required=True, choices=['bib', 'auth'])
+    # Record selection criteria
+    parser.add_argument('--id', help='Export a specific record by ID')
+    parser.add_argument('--ids', nargs='+', help='Export multiple records by IDs')
+    parser.add_argument('--list', help='Path to a file with record IDs')
+    parser.add_argument('--query', help='MongoDB query as a JSON string')
+    parser.add_argument('--modified-within', help='Export records modified within given seconds')
+    parser.add_argument('--modified-since-log', action='store_true', help='Export records modified since last export log')
+    parser.add_argument('--delete-only', action='store_true', help='Export only deleted records')
     
-    q = parser.add_argument_group('criteria', description='one criteria argument is required') 
-    qm = q.add_mutually_exclusive_group(required=True)
-    qm.add_argument('--modified_within', help='export records modified within the past number of seconds')
-    qm.add_argument('--modified_since_log', action='store_true', help='export records modified since the last logged run from --source (boolean)')
-    qm.add_argument('--list', help='file with list of IDs (max 5000)')
-    qm.add_argument('--id', help='a single record ID')
-    qm.add_argument('--ids', nargs='+', help='variable-length list of record IDs')
-    qm.add_argument('--query', help='JSON MongoDB query')
-
-    o = parser.add_argument_group('output', description='one output argument is required')
-    om = o.add_mutually_exclusive_group(required=True)
-    om.add_argument('--preview', action='store_true', help='list records that meet criteria and exit (boolean)')
-    om.add_argument('--xml', help='write XML as batch to this file. use "STDOUT" to print in console')
-    om.add_argument('--use_api', '--api', action='store_true', help='submit records to DL through the API (boolean)')
+    # Output options
+    parser.add_argument('--xml', default=None, help='XML output file path or "stdout"')
+    parser.add_argument('--files-only', action='store_true', help='Export only records with files')
+    parser.add_argument('--preview', action='store_true', help='Preview records without full export')
     
-    # get from AWS if not provided
-    ssm = boto3.client('ssm', region_name='us-east-1')
+    # Queue and export limits
+    parser.add_argument('--queue', type=int, help='Limit export and queue remaining records')
     
-    def param(name):
-        return None if os.environ.get('DLX_DL_TESTING') else ssm.get_parameter(Name=name)['Parameter']['Value'] 
+    # API-related options
+    parser.add_argument('--use-api', action='store_true', help='Submit records to Digital Library API')
+    parser.add_argument('--api-key', help='API authentication token')
+    parser.add_argument('--batch', action='store_true', help='Submit records in batch mode')
+    parser.add_argument('--email', help='Email for batch submission callback')
+    parser.add_argument('--callback-url', help='Callback URL for record submission')
+    parser.add_argument('--nonce-key', help='Nonce key for API submission')
     
-    c = parser.add_argument_group('credentials', description='these arguments are automatically supplied by AWS SSM if AWS credentials are configured')
-    c.add_argument('--connection_string', default=param('prodISSU-admin-connect-string'), help='MongoDB connection string')
-    c.add_argument('--database', default=param('prodISSU-admin-database-name'), help='The database to connect to, if the name can\'t be parsed from the connect string')
-    c.add_argument('--api_key', help='UNDL-issued api key', default=param('undl-dhl-metadata-api-key'))
-    c.add_argument('--callback_url', help="A URL that can receive the results of a submitted task.", default=param('undl-callback-url'))
-    c.add_argument('--nonce_key', help='A validation key that will be passed to and from the UNDL API.', default=param('undl-callback-nonce'))
+    # Database connection
+    parser.add_argument('--connection-string', default='mongodb://localhost:27017', help='MongoDB connection string')
+    parser.add_argument('--database', default='dlx', help='MongoDB database name')
     
-    # if run as function convert args to sys.argv
-    if kwargs:
-        ids, since_log, fonly, preview, api, batch = [kwargs.get(x) and kwargs.pop(x) for x in ('ids', 'modified_since_log', 'files_only', 'preview', 'use_api', 'batch')]
-        
-        sys.argv[1:] = ['--{}={}'.format(key, val) for key, val in kwargs.items()]
-        
-        if api: sys.argv.append('--use_api')
-        if batch: sys.argv.append('--batch')
-        if fonly: sys.argv.append('--files_only')
-        if preview: sys.argv.append('--preview')
-        if since_log: sys.argv.append('--modified_since_log')
-        if ids:
-            sys.argv.append('--ids')
-            sys.argv += ids
-     
-    return parser.parse_args()
+    # Parse arguments, allowing kwargs to override
+    args = parser.parse_args()
+    
+    # Override with any kwargs passed (useful for testing)
+    for key, value in kwargs.items():
+        if hasattr(args, key):
+            setattr(args, key, value)
+    
+    return args
 
 def run(**kwargs):
     START = datetime.now(timezone.utc)
