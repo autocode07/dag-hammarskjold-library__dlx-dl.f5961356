@@ -585,15 +585,6 @@ def compare_and_update(args, *, dlx_record, dl_record):
 
         dl_vals = [x.split('/')[-1] for x in dl_record.get_values('856', 'u')]
 
-        # remove extra chars if any
-        try:
-            dl_vals = [x[:len(fn)-fn[::-1].index('.')-1] + fn[-fn[::-1].index('.')-1:len(fn)] for x in dl_vals]
-        except ValueError:
-            pass
-        except Exception as e:
-            print(f'Error: {dlx_record.id}')
-            raise e
-
         return dl_vals
     
     # collector tool files
