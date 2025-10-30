@@ -328,9 +328,7 @@ def process_bib(bib, *, blacklisted, files_only):
         bib.delete_field('001')
     
     bib.delete_field('005')
-    bib = _035(bib)
     bib = _561(bib)
-    bib = _856(bib)
     
     if bib.get_value('980', 'a') == 'DELETED':
         return bib
