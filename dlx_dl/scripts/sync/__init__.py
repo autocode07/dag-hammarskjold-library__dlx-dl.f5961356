@@ -61,14 +61,7 @@ def get_args(**kwargs):
     ssm = botoclient('ssm', region_name='us-east-1')
 
     def param(name):
-        try:
-            return ssm.get_parameter(Name=name)['Parameter']['Value']
-        except NoCredentialsError:
-            warn('in mock environment')
-            return 'mocked'
-        except ClientError:
-            warn('valid AWS credentials not found or unable to connect')
-            return None
+        pass
 
     c = parser.add_argument_group('credentials', description='these arguments are automatically supplied by AWS SSM if AWS credentials are configured')
     c.add_argument('--connect', default=param('prodISSU-admin-connect-string'), help='MongoDB connection string')
