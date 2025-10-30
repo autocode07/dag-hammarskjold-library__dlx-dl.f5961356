@@ -492,6 +492,9 @@ def get_records_by_date(cls, date_from, date_to=None, delete_only=False):
     if deleted:
         if delete_only:
             rset.records = []
+    else:
+        if delete_only:
+            rset.records = []
             
         records = list(rset.records)
         to_delete = []
@@ -503,9 +506,6 @@ def get_records_by_date(cls, date_from, date_to=None, delete_only=False):
             to_delete.append(r)
 
         rset.records = (r for r in records + to_delete) # program is expecting an iterable
-    else:
-        if delete_only:
-            rset.records = []
 
     return rset
     
