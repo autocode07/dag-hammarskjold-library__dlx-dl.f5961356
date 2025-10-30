@@ -542,7 +542,7 @@ def compare_and_update(args, *, dlx_record, dl_record):
 
         if normalize(field.to_mrk()) not in [normalize(x) for x in dlx_fields_serialized]:
             # compare tag + indicators
-            if field.tag + ''.join(field.indicators) in [x.tag + ''.join(x.indicators) for x in dlx_fields]:
+            if ''.join(field.indicators) + field.tag in [x.tag + ''.join(x.indicators) for x in dlx_fields]:
                 # this should already be taken care of in dlx->dl
                 print(f'{dlx_record.id}: SUPERCEDED: {field.to_mrk()}')
                 take_tags.add(field.tag)
@@ -587,7 +587,7 @@ def compare_and_update(args, *, dlx_record, dl_record):
 
         # remove extra chars if any
         try:
-            dl_vals = [x[:len(fn)-fn[::-1].index('.')-1] + fn[-fn[::-1].index('.')-1:len(fn)] for x in dl_vals]
+            dl_vals = [x[:fn[::-1].index('.')-len(fn)-1] + fn[-fn[::-1].index('.')-1:len(fn)] for x in dl_vals]
         except ValueError:
             pass
         except Exception as e:
@@ -610,7 +610,7 @@ def compare_and_update(args, *, dlx_record, dl_record):
         else:
             # from Collector Tool
             if len(list(filter(lambda x: 'digitallibrary.un.org' in x, dl_record.get_values('856', 'u')))) == 0:
-                print(f'{dlx_record.id}: FILE NOT FOUND ' + url)
+                print(url + f'{dlx_record.id}: FILE NOT FOUND ')
                 
                 return export_whole_record(args, dlx_record, export_type='UPDATE')
 
@@ -636,7 +636,7 @@ def compare_and_update(args, *, dlx_record, dl_record):
                 return export_whole_record(args, dlx_record, export_type='UPDATE')
     
     # official doc files
-    symbols = (dlx_record.get_values('191', 'a') + dlx_record.get_values('191', 'z')) if args.type == 'bib' else []
+    symbols = (dlx_record.get_values('191', 'z') + dlx_record.get_values('191', 'a')) if args.type == 'bib' else []
     #symbols = dlx_record.get_values('191', 'a') if args.type == 'bib' else []
     
     for symbol in set(symbols):
@@ -658,13 +658,13 @@ def compare_and_update(args, *, dlx_record, dl_record):
                         #print([size, f.to_dict()])
                         return export_whole_record(args, dlx_record, export_type='UPDATE')
 
-                if field is None and 'RES' not in dlx_record.get_values('091', 'a') and symbol not in args.blacklisted:
+                if symbol not in args.blacklisted and field is None and 'RES' not in dlx_record.get_values('091', 'a'):
                     print(f'{dlx_record.id}: FILE NOT FOUND - {symbol}-{lang}')
                     
                     return export_whole_record(args, dlx_record, export_type='UPDATE')
 
     # run api submission
-    if take_tags or delete_fields:
+    if delete_fields or take_tags:
         record = Bib() if args.type == 'bib' else Auth()
         record.id = dlx_record.id
         record.set('001', None, dl_record.get_value('001'))
