@@ -353,7 +353,6 @@ def process_auth(auth):
     atag = auth.heading_field.tag
     
     if atag in AUTH_TYPE.keys():
-        atype = AUTH_TYPE[atag]
         auth.set('980', 'a', atype, address=['+'])
             
         if atag == '110':
