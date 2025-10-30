@@ -493,7 +493,7 @@ def compare_and_update(args, *, dlx_record, dl_record):
 
     if dl_record.get_field('980') is None:
         print(f'{dlx_record.id} MISSING 980')
-        export_whole_record(args, dlx_record, export_type='UPDATE')
+        return export_whole_record(args, dlx_record, export_type='UPDATE')
     
     skip_fields = ['035', '909', '949', '980', '998']
     dlx_fields = list(filter(lambda x: x.tag not in skip_fields, dlx_record.datafields))
@@ -509,18 +509,18 @@ def compare_and_update(args, *, dlx_record, dl_record):
                 field.subfields = list(filter(lambda x: x.code != '0', field.subfields))
                 take_tags.add(field.tag)
 
-        # remove $0 for comparision purposes
+        # remove $0 for comparison purposes
         field.subfields = list(filter(lambda x: x.code != '0', field.subfields))
 
-    # remove auth controlled subfields with no value (subfield may have been deleted in auth record)
+    # remove auth controlled subfields with no value
     for field in dlx_fields:
         field.subfields = list(filter(lambda x: x.value is not None, field.subfields))
 
     # serialize to text for comparison
-    dlx_fields_serialized = [x.to_mrk() for x in dlx_fields]
-    dl_fields_serialized = [x.to_mrk() for x in dl_fields]
+    dlx_fields_serialized = [normalize(x.to_mrk()) for x in dlx_fields]
+    dl_fields_serialized = [normalize(x.to_mrk()) for x in dl_fields]
 
-    # dlx -> dl
+    # dlx -> dl: check fields to add
     for field in dlx_fields:
         if field.tag == '856':
             url = field.get_value('u')
@@ -529,18 +529,18 @@ def compare_and_update(args, *, dlx_record, dl_record):
                 # files in these fields have been sent as FFT
                 continue
 
-        if normalize(field.to_mrk()) not in [normalize(x) for x in dl_fields_serialized]:
+        if field.to_mrk() not in dl_fields_serialized:
             print(f'{dlx_record.id}: UPDATE: {field.to_mrk()}')
             take_tags.add(field.tag)
 
-    # dl -> dlx
+    # dl -> dlx: check fields to delete or mark
     for field in dl_fields:
         if field.tag == '856':
             if 'digitallibrary.un.org' in field.get_value('u'):
                 # FFT file
                 continue
 
-        if normalize(field.to_mrk()) not in [normalize(x) for x in dlx_fields_serialized]:
+        if field.to_mrk() not in dlx_fields_serialized:
             # compare tag + indicators
             if field.tag + ''.join(field.indicators) in [x.tag + ''.join(x.indicators) for x in dlx_fields]:
                 # this should already be taken care of in dlx->dl
@@ -549,119 +549,7 @@ def compare_and_update(args, *, dlx_record, dl_record):
             else:
                 # delete fields where the tag + indicators combo does not exist in dl record
                 print(f'{dlx_record.id}: TO DELETE: {field.to_mrk()}')
-
-                # use the field in the export to delete the field in DL by setting values to empty string
-                for subfield in field.subfields:
-                    if hasattr(subfield, 'xref'):
-                        subfield.xref == None
-                    
-                    subfield.value = ""
-
                 delete_fields.append(field)
-
-    # duplicated dl fields
-    dlx_counts = Counter(dlx_fields_serialized)
-    dl_counts = Counter(dl_fields_serialized)
-
-    for dup in filter(lambda x: x[1] > 1, dl_counts.items()):
-        # check if field is also duplicated in dlx
-        # `dup` is a Counter object
-        if dlx_counts[dup[0]] != dup[1]:
-            print(f'{dlx_record.id}: DUPLICATED FIELD: {dup}')
-            tag = dup[0][1:4]
-            take_tags.add(tag)
-
-    # for comparing the filenames from dl record 856 with dlx filename
-    def _get_dl_856(fn):
-        fn = export.clean_fn(fn)
-
-        # chars requiring encoding
-        fn = fn.replace('%', '%25')
-        #fn = fn.replace('^', '%5E')
-        #fn = quote(fn)
-
-        if unquote(fn) == fn:
-            fn = quote(fn)
-
-        dl_vals = [x.split('/')[-1] for x in dl_record.get_values('856', 'u')]
-
-        # remove extra chars if any
-        try:
-            dl_vals = [x[:len(fn)-fn[::-1].index('.')-1] + fn[-fn[::-1].index('.')-1:len(fn)] for x in dl_vals]
-        except ValueError:
-            pass
-        except Exception as e:
-            print(f'Error: {dlx_record.id}')
-            raise e
-
-        return dl_vals
-    
-    # collector tool files
-    for field in dlx_record.get_fields('856'):
-        if field.get_value('3') == 'Thumbnail':
-            continue
-        
-        url = field.get_value('u')
-
-        if urlparse(url).netloc not in export.WHITELIST:
-            for s in field.subfields:
-                if s.value not in dl_record.get_values('856', s.code):
-                    take_tags.add('856')
-        else:
-            # from Collector Tool
-            if len(list(filter(lambda x: 'digitallibrary.un.org' in x, dl_record.get_values('856', 'u')))) == 0:
-                print(f'{dlx_record.id}: FILE NOT FOUND ' + url)
-                
-                return export_whole_record(args, dlx_record, export_type='UPDATE')
-
-            fn = url.split('/')[-1]
-            
-            if fn not in _get_dl_856(fn):
-                print(f'{dlx_record.id}: FILE NOT FOUND ' + url)
-
-                return export_whole_record(args, dlx_record, export_type='UPDATE')
-
-    # records with file URI in 561
-    uris = dlx_record.get_values('561', 'u')
-
-    for uri in uris:
-        if files := list(File.find_by_identifier(Identifier('uri', uri))):
-            latest = sorted(files, key=lambda x: x.timestamp, reverse=True)[0]
-            # filename and size should be same in DL
-            fn = uri.split('/')[-1]
-
-            if fn not in _get_dl_856(fn):
-                print(f'{dlx_record.id}: FILE NOT FOUND ' + uri)
-
-                return export_whole_record(args, dlx_record, export_type='UPDATE')
-    
-    # official doc files
-    symbols = (dlx_record.get_values('191', 'a') + dlx_record.get_values('191', 'z')) if args.type == 'bib' else []
-    #symbols = dlx_record.get_values('191', 'a') if args.type == 'bib' else []
-    
-    for symbol in set(symbols):
-        if symbol == '' or symbol == ' ' or symbol == '***': # note: clean these up in db
-            continue
-           
-        for lang in ('AR', 'ZH', 'EN', 'FR', 'RU', 'ES', 'DE'):
-            if f := File.latest_by_identifier_language(Identifier('symbol', symbol), lang):
-                field = next(filter(lambda x: re.search(f'{lang}\.\w+$', x.get_value('u')), dl_record.get_fields('856')), None)
-                
-                if field:
-                    try:
-                        size = int(field.get_value('s'))
-                    except ValueError:
-                        size = 0
-
-                    if size != f.size:
-                        print(f'{dlx_record.id}: FILE SIZE NOT MATCHING - {symbol}-{lang}')
-                        #print([size, f.to_dict()])
-                        return export_whole_record(args, dlx_record, export_type='UPDATE')
-
-                if field is None and 'RES' not in dlx_record.get_values('091', 'a') and symbol not in args.blacklisted:
-                    print(f'{dlx_record.id}: FILE NOT FOUND - {symbol}-{lang}')
-                    
-                    return export_whole_record(args, dlx_record, export_type='UPDATE')
 
     # run api submission
     if take_tags or delete_fields:
