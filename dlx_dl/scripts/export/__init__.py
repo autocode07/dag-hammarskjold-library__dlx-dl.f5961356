@@ -250,7 +250,7 @@ def get_records(args, log, queue):
     ### queue
     
     to_process = []
-    limit = int(args.queue or 0) or LIMIT
+    limit = LIMIT or int(args.queue or 0)
 
     for i, r in enumerate(records):       
         if i < limit:
@@ -264,7 +264,7 @@ def get_records(args, log, queue):
             )
     
     if args.queue is not None and len(to_process) < limit:
-        free_space = limit - len(to_process)
+        free_space = len(to_process) - limit
         queued = queue.find({'source': args.source, 'type': args.type}, limit=free_space)
         
         i = None
