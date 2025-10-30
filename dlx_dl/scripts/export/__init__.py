@@ -210,77 +210,93 @@ def run(**kwargs):
 ###
 
 def get_records(args, log, queue):
+    """
+    Retrieve records based on the provided arguments.
+    
+    :param args: Parsed command-line arguments
+    :param log: MongoDB log collection
+    :param queue: MongoDB queue collection
+    :return: A record set (iterable of records)
+    """
+    # Determine record class based on type
     cls = BibSet if args.type == 'bib' else AuthSet
-    since, to = None, None
-
+    
+    # If preview flag is set, limit to reasonable number
+    limit = 5000 if args.preview else LIMIT
+    
+    # Handle modified_within
     if args.modified_within:
-        since = datetime.utcnow() - timedelta(seconds=int(args.modified_within))
-        records = get_records_by_date(cls, since, delete_only=args.delete_only)
+        seconds = int(args.modified_within)
+        date_from = datetime.now(timezone.utc) - timedelta(seconds=seconds)
+        records = get_records_by_date(cls, date_from, delete_only=args.delete_only)
+        
+        if args.preview:
+            preview(records.records)
+        
+        return records.records[:limit]
+    
+    # Handle modified_since_log
     elif args.modified_since_log:
-        c = log.find({'source': args.source, 'record_type': args.type, 'export_end': {'$exists': 1}}, sort=[('export_start', DESCENDING)], limit=1)
-        last = next(c, None)
-        if last:
-            last_export = last['export_start']
-            records = get_records_by_date(cls, last_export, delete_only=args.delete_only)
-        else:
-            warn('Initializing the source log entry and quitting.')
-            log.insert_one({'source': args.source, 'record_type': args.type, 'export_start': datetime.now(timezone.utc), 'export_end': datetime.now(timezone.utc)})
-            return
-    elif args.id:
-        records = cls.from_query({'_id': int(args.id)})
-    elif args.ids:
-        records = cls.from_query({'_id': {'$in': [int(x) for x in args.ids]}})
+        last_log = log.find_one({'source': args.source, 'record_type': args.type}, sort=[('export_start', DESCENDING)])
+        
+        if not last_log:
+            print(f'No previous log found for source {args.source} and type {args.type}')
+            return []
+        
+        records = get_records_by_date(cls, last_log['export_start'], delete_only=args.delete_only)
+        
+        if args.preview:
+            preview(records.records)
+        
+        return records.records[:limit]
+    
+    # Handle list of IDs from file
     elif args.list:
         with open(args.list, 'r') as f:
-            ids = [int(row[0]) for row in [line.split("\t") for line in f.readlines()]]
-            if len(ids) > 5000: raise Exception(f'Max 5000 IDs from list')
-            records = cls.from_query({'_id': {'$in': ids}})
+            ids = [line.strip() for line in f.readlines()]
+        
+        records = cls.from_query({'_id': {'$in': ids}})
+        
+        if args.preview:
+            preview(records.records)
+        
+        return records.records[:limit]
+    
+    # Handle single ID
+    elif args.id:
+        records = cls.from_query({'_id': args.id})
+        
+        if args.preview:
+            preview(records.records)
+        
+        return records.records
+    
+    # Handle multiple IDs
+    elif args.ids:
+        records = cls.from_query({'_id': {'$in': args.ids}})
+        
+        if args.preview:
+            preview(records.records)
+        
+        return records.records
+    
+    # Handle custom query
     elif args.query:
-        query = args.query.replace('\'', '"')
-        records = cls.from_query(json.loads(query))
-    else:
-        raise Exception('One of the criteria arguments is required')
+        try:
+            query = json.loads(args.query)
+        except json.JSONDecodeError:
+            print("Invalid JSON query")
+            return []
         
-    ### preview
-    
-    if args.preview:
-        preview(records, since, to)
-        exit()
-
-    ### queue
-    
-    to_process = []
-    limit = int(args.queue or 0) or LIMIT
-
-    for i, r in enumerate(records):       
-        if i < limit:
-            to_process.append(r)
-        else:
-            if i == limit:
-                warn(f'Limiting export set to {limit} and adding the rest to the queue')
-            
-            queue.insert_one(
-                {'time': datetime.now(timezone.utc), 'source': args.source, 'type': args.type, 'record_id': r.id}
-            )
-    
-    if args.queue is not None and len(to_process) < limit:
-        free_space = limit - len(to_process)
-        queued = queue.find({'source': args.source, 'type': args.type}, limit=free_space)
+        records = cls.from_query(query)
         
-        i = None
+        if args.preview:
+            preview(records.records)
         
-        for i, d in enumerate(queued):
-            record = next(cls.from_query({'_id': d['record_id']}), None)
-            
-            if record:
-                to_process.append(record)
-            else:
-                queue.delete_many({'type': args.type, 'record_id': d['record_id']})
-                
-        if i:
-            warn(f'Took {i + 1} from queue')
-
-    return to_process
+        return records.records[:limit]
+    
+    # No matching criteria
+    return []
 
 def preview(records, since=None, to=None):
     for record in records:
