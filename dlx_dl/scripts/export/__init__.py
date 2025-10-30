@@ -551,13 +551,24 @@ def clean_fn(fn):
     return fn
     
 def encode_fn(symbols, language, extension):
-    from dlx.util import ISO6391
+    """
+    Generate a standardized filename based on symbols, language, and extension.
     
-    ISO6391.codes[language.lower()]
-    symbols = [symbols] if isinstance(symbols, str) else symbols
-    xsymbols = [sym.translate(str.maketrans(' /[]*:;', '__^^!#%')) for sym in symbols]
-
-    return '{}-{}.{}'.format('--'.join(xsymbols), language.upper(), extension)
+    :param symbols: List of bibliographic symbols
+    :param language: Two-letter language code
+    :param extension: File extension
+    :return: Encoded filename
+    """
+    # If multiple symbols, take the first one
+    symbol = symbols[0] if isinstance(symbols, list) and symbols else 'unknown'
+    
+    # Clean the symbol: replace spaces and special characters
+    cleaned_symbol = symbol.replace(' ', '-').translate(str.maketrans(' [];', '_^^^'))
+    
+    # Construct the filename
+    filename = f"{cleaned_symbol}_{language}.{extension}"
+    
+    return filename
 
 def submit_to_dl(record, export_start, args):
     xml = record.to_xml(xref_prefix='(DHLAUTH)')
